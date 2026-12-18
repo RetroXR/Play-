@@ -23,6 +23,7 @@
 #   Windows  play_libretro.dll.zip             containing play_libretro.dll
 #   Android  play_libretro_android.so.zip      containing play_libretro_android.so
 #   Linux    play_libretro.so.zip              containing play_libretro.so
+#   Linux arm64 play_libretro_arm64.so.zip        containing play_libretro.so
 #   macOS    play_libretro_arm64.dylib.zip
 #            play_libretro_x86_64.dylib.zip
 #              each containing play_libretro.dylib
@@ -156,8 +157,16 @@ jobs:
   # (OpenSSL 3) and libbz2.so.1.0 -- the Debian soname, which Arch also
   # provides and Fedora does not. glew.h includes GL/glu.h, hence GLU.
   linux:
-    name: Linux x86_64
-    runs-on: ubuntu-22.04
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    # arm64 on GitHub's native arm64 runner (no cross compile): the same build,
+    # published beside the x86_64 one with an _arm64 suffix. The x86_64 asset
+    # keeps its old name, which retroXR builds already out there download.
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-22.04, suffix: '' }
+          - { arch: arm64, runner: ubuntu-22.04-arm, suffix: _arm64 }
     steps:
       - name: Install dependencies
         run: |
@@ -187,14 +196,14 @@ jobs:
           mkdir -p stage
           strip --strip-all -o stage/play_libretro.so "${hits[0]}"
           readelf -d stage/play_libretro.so | grep NEEDED
-          (cd stage && zip -q -X ../play_libretro.so.zip play_libretro.so)
+          (cd stage && zip -q -X ../play_libretro${{ matrix.suffix }}.so.zip play_libretro.so)
           file stage/play_libretro.so
-          ls -lh play_libretro.so.zip
+          ls -lh play_libretro${{ matrix.suffix }}.so.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linux
-          path: play_libretro.so.zip
+          name: linux${{ matrix.suffix }}
+          path: play_libretro${{ matrix.suffix }}.so.zip
           if-no-files-found: error
 
   # Both architectures on one Apple Silicon runner, one per job:
@@ -307,6 +316,7 @@ jobs:
             dist/play_libretro.dll.zip \
             dist/play_libretro_android.so.zip \
             dist/play_libretro.so.zip \
+            dist/play_libretro_arm64.so.zip \
             dist/play_libretro_arm64.dylib.zip \
             dist/play_libretro_x86_64.dylib.zip \
             --repo "$GITHUB_REPOSITORY" --clobber
