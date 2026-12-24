@@ -19,6 +19,7 @@
 
 #include <vector>
 #include <cstdlib>
+#include <exception>
 
 #define LOG_NAME "LIBRETRO"
 
@@ -477,6 +478,8 @@ void retro_reset(void)
 
 bool retro_load_game(const retro_game_info* info)
 {
+	if(m_virtualMachine == nullptr) return false;
+
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
 #if defined(IOS)
@@ -544,10 +547,36 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info* i
 	return false;
 }
 
-void retro_init()
+#ifdef __ANDROID__
+
+static void SetupAndroidDataDirPath()
+{
+	static const unsigned int frontendDirCmds[] = {
+	    RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY,
+	    RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY,
+	};
+	for(auto dirCmd : frontendDirCmds)
+	{
+		const char* dirPath = nullptr;
+		if(!g_environ_cb(dirCmd, &dirPath)) continue;
+		if((dirPath == nullptr) || (*dirPath == '\0')) continue;
+		Framework::PathUtils::SetFilesDirPath(dirPath);
+		return;
+	}
+
+	const char* externalStorage = getenv("EXTERNAL_STORAGE");
+	if((externalStorage != nullptr) && (*externalStorage != '\0'))
+	{
+		Framework::PathUtils::SetFilesDirPath(externalStorage);
+	}
+}
+
+#endif
+
+static void InitVirtualMachine()
 {
 #ifdef __ANDROID__
-	Framework::PathUtils::SetFilesDirPath(getenv("EXTERNAL_STORAGE"));
+	SetupAndroidDataDirPath();
 #endif
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
@@ -566,6 +595,24 @@ void retro_init()
 	SetupInputHandler();
 	SetupSoundHandler();
 	first_run = false;
+}
+
+void retro_init()
+{
+	try
+	{
+		InitVirtualMachine();
+	}
+	catch(const std::exception& exception)
+	{
+		//CLog can throw if data directory is not accessible
+		retro_log_callback logging = {};
+		if(g_environ_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging) && logging.log)
+		{
+			logging.log(RETRO_LOG_ERROR, "[Play!] retro_init failed: %s\n", exception.what());
+		}
+		m_virtualMachine = nullptr;
+	}
 }
 
 void retro_deinit()
